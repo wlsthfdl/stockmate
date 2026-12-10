@@ -8,7 +8,9 @@ import com.jinsol.stockmate.domain.product.dto.ProductCreateRequest;
 import com.jinsol.stockmate.domain.product.dto.ProductResponse;
 import com.jinsol.stockmate.domain.product.dto.ProductUpdateRequest;
 import com.jinsol.stockmate.domain.product.entity.Product;
+import com.jinsol.stockmate.domain.product.entity.ProductOption;
 import com.jinsol.stockmate.domain.product.enums.ProductStatus;
+import com.jinsol.stockmate.domain.product.repository.ProductOptionRepository;
 import com.jinsol.stockmate.domain.product.repository.ProductRepository;
 import com.jinsol.stockmate.global.exception.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +25,7 @@ public class ProductService {
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final InventoryRepository inventoryRepository;
+    private final ProductOptionRepository productOptionRepository;
 
     //상품 등록
     @Transactional
@@ -40,6 +43,15 @@ public class ProductService {
                 .build();
 
         Product saveProduct = productRepository.save(product);
+
+        // 기본 옵션 생성 (모든 상품은 옵션이 최소 1개)
+        productOptionRepository.save(ProductOption.builder()
+                .product(saveProduct)
+                .name(ProductOption.DEFAULT_NAME)
+                .price(request.getPrice())
+                .sortOrder(0)
+                .build());
+
 
         //재고 자동생성
         Inventory inventory = Inventory.builder()
