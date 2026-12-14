@@ -11,11 +11,12 @@ import com.jinsol.stockmate.domain.order.entity.OrderItem;
 import com.jinsol.stockmate.domain.order.enums.OrderStatus;
 import com.jinsol.stockmate.domain.order.repository.OrderRepository;
 import com.jinsol.stockmate.domain.product.entity.Product;
+import com.jinsol.stockmate.domain.product.entity.ProductOption;
+import com.jinsol.stockmate.domain.product.repository.ProductOptionRepository;
 import com.jinsol.stockmate.domain.product.repository.ProductRepository;
 import com.jinsol.stockmate.domain.user.entity.User;
 import com.jinsol.stockmate.domain.user.repository.UserRepository;
 import com.jinsol.stockmate.global.exception.EntityNotFoundException;
-import com.jinsol.stockmate.global.exception.InsufficientStockException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -35,6 +36,7 @@ public class OrderService {
     private final ProductRepository productRepository;
     private final InventoryRepository inventoryRepository;
     private final UserRepository userRepository;
+    private final ProductOptionRepository productOptionRepository;
 
     //주문 생성
     @Transactional
@@ -60,22 +62,23 @@ public class OrderService {
 
             validateOrderable(product);
 
-            // 재고 차감 (Entity의 decrease()가 재고 부족 검증까지 처리)
-            // findByProductIdForUpdate : 트랜잭션 안에서 조회한 순간 재고 행에 락이 걸림
-            Inventory inventory = inventoryRepository.findByProductIdForUpdate(product.getId())
+            // [임시 다리] 주문이 아직 상품 id로 들어오므로 기본 옵션을 사용 (3단계에서 옵션 id로 전환)
+            ProductOption option = findDefaultOption(product.getId());
+
+            // 재고 차감 (재고 부족 검증은 Inventory.decrease()가 처리 → 품절이면 409)
+            Inventory inventory = inventoryRepository.findByOptionIdForUpdate(option.getId())
                     .orElseThrow(() -> new EntityNotFoundException("존재하지 않는 재고입니다."));
             inventory.decrease(itemRequest.getQuantity());
 
             OrderItem orderItem = OrderItem.builder()
                     .product(product)
                     .quantity(itemRequest.getQuantity())
-                    .price(product.getPrice())   // 현재 가격을 스냅샷으로 저장
+                    .price(option.getPrice())   // 가격은 옵션 가격 기준으로 스냅샷
                     .build();
 
-            order.addOrderItem(orderItem);   // 연관관계 편의 메서드
-            totalPrice += product.getPrice() * itemRequest.getQuantity();
+            order.addOrderItem(orderItem);
+            totalPrice += option.getPrice() * itemRequest.getQuantity();
         }
-
         order.changeTotalPrice(totalPrice);
 
         Order savedOrder = orderRepository.save(order);
@@ -108,10 +111,13 @@ public class OrderService {
                 .toList();
 
         for (OrderItem item : items) {
-            Inventory inventory = inventoryRepository.findByProductIdForUpdate(item.getProduct().getId())
+            // [임시 다리] 주문 상품이 아직 상품을 가리키므로 기본 옵션의 재고로 복구
+            ProductOption option = findDefaultOption(item.getProduct().getId());
+            Inventory inventory = inventoryRepository.findByOptionIdForUpdate(option.getId())
                     .orElseThrow(() -> new EntityNotFoundException("존재하지 않는 재고입니다."));
             inventory.increase(item.getQuantity());
         }
+
 
         return new OrderResponse(order);
     }
@@ -147,14 +153,17 @@ public class OrderService {
         }
     }
 
-    // 주문 가능한 상품인지 검사 (비공개·삭제는 404, 품절은 409)
+    // 손님에게 보이지 않는 상품(비공개·삭제)은 404. 품절은 옵션 재고 차감에서 409로 막힘
     private void validateOrderable(Product product) {
         if (!product.getStatus().isVisibleToCustomer()) {
             throw new EntityNotFoundException("존재하지 않는 상품입니다.");
         }
-        if (!product.getStatus().isOrderable()) {
-            throw new InsufficientStockException("품절된 상품입니다.");
-        }
     }
 
+    // [임시 다리] 상품의 기본(첫 번째) 옵션
+    private ProductOption findDefaultOption(Long productId) {
+        return productOptionRepository
+                .findFirstByProductIdOrderBySortOrderAsc(productId)
+                .orElseThrow(() -> new EntityNotFoundException("존재하지 않는 상품 옵션입니다."));
+    }
 }

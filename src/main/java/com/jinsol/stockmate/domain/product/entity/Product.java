@@ -102,12 +102,11 @@ public class Product extends BaseEntity {
         this.status = ProductStatus.HIDDEN;
     }
 
-    // 공개 처리: HIDDEN 상품만 대상, 재고 유무에 따라 판매중/품절 결정
-    public void show(boolean inStock) {
-        if (this.status != ProductStatus.HIDDEN) {
-            return;   // 이미 공개 상태면 아무것도 안 함 (멱등)
+    // 공개 처리 (비공개 상품만 판매중으로, 품절 여부는 재고로 계산되므로 여기서 판단하지 않음)
+    public void show() {
+        if (this.status == ProductStatus.HIDDEN) {
+            this.status = ProductStatus.ON_SALE;
         }
-        this.status = inStock ? ProductStatus.ON_SALE : ProductStatus.SOLD_OUT;
     }
 
 }

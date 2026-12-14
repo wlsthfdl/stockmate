@@ -11,7 +11,9 @@ import com.jinsol.stockmate.domain.order.dto.OrderItemRequest;
 import com.jinsol.stockmate.domain.order.dto.OrderResponse;
 import com.jinsol.stockmate.domain.order.enums.OrderStatus;
 import com.jinsol.stockmate.domain.product.entity.Product;
+import com.jinsol.stockmate.domain.product.entity.ProductOption;
 import com.jinsol.stockmate.domain.product.enums.ProductStatus;
+import com.jinsol.stockmate.domain.product.repository.ProductOptionRepository;
 import com.jinsol.stockmate.domain.product.repository.ProductRepository;
 import com.jinsol.stockmate.domain.user.entity.User;
 import com.jinsol.stockmate.domain.user.enums.Role;
@@ -38,7 +40,9 @@ public class OrderConcurrencyTest {
     @Autowired private InventoryRepository inventoryRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private InventoryService inventoryService;
+    @Autowired private ProductOptionRepository productOptionRepository;
 
+    private ProductOption option;
     private Product product;
     private User user;
 
@@ -56,8 +60,15 @@ public class OrderConcurrencyTest {
                 .category(category)
                 .build());
 
-        inventoryRepository.save(Inventory.builder()
+        option = productOptionRepository.save(ProductOption.builder()
                 .product(product)
+                .name(ProductOption.DEFAULT_NAME)
+                .price(10000)
+                .sortOrder(0)
+                .build());
+
+        inventoryRepository.save(Inventory.builder()
+                .option(option)
                 .quantity(5)   // 재고 5개
                 .build());
 
@@ -104,7 +115,7 @@ public class OrderConcurrencyTest {
         latch.await(); // 10개 스레드 전부 끝날 때까지 대기
         executorService.shutdown();
 
-        Inventory finalInventory = inventoryRepository.findByProductId(product.getId()).orElseThrow();
+        Inventory finalInventory = inventoryRepository.findByOptionId(option.getId()).orElseThrow();
 
         System.out.println("성공한 주문 수: " + successCount.get());
         System.out.println("실패한 주문 수: " + failCount.get());
@@ -155,7 +166,7 @@ public class OrderConcurrencyTest {
         latch.await();
         executorService.shutdown();
 
-        Inventory finalInventory = inventoryRepository.findByProductId(product.getId()).orElseThrow();
+        Inventory finalInventory = inventoryRepository.findByOptionId(option.getId()).orElseThrow();
         OrderResponse finalOrder = orderService.getOrder(orderId, user.getEmail(), false);
 
         System.out.println("취소 성공 수: " + successCount.get());
@@ -172,7 +183,7 @@ public class OrderConcurrencyTest {
     @Test
     void 관리자_출고와_주문이_동시에_일어나도_재고_차감이_누락되지_않는다() throws InterruptedException {
         // 준비: 재고 5 → 100
-        Inventory inventory = inventoryRepository.findByProductId(product.getId()).orElseThrow();
+        Inventory inventory = inventoryRepository.findByOptionId(option.getId()).orElseThrow();
         inventory.increase(95);
         inventoryRepository.save(inventory);
         Long inventoryId = inventory.getId();
@@ -210,7 +221,7 @@ public class OrderConcurrencyTest {
         latch.await();
         executorService.shutdown();
 
-        Inventory finalInventory = inventoryRepository.findByProductId(product.getId()).orElseThrow();
+        Inventory finalInventory = inventoryRepository.findByOptionId(option.getId()).orElseThrow();
 
         System.out.println("성공 수: " + successCount.get());
         System.out.println("예외 수: " + unexpectedCount.get());

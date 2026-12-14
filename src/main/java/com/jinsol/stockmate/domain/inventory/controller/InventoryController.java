@@ -25,10 +25,10 @@ public class InventoryController {
         return ResponseEntity.ok(inventoryService.getInventories());
     }
 
-    // 상품 기준 재고 단건 조회
-    @GetMapping("/products/{productId}")
-    public ResponseEntity<InventoryResponse> getInventoryByProductId(@PathVariable Long productId) {
-        return ResponseEntity.ok(inventoryService.getInventoryByProductId(productId));
+    // 옵션 기준 재고 단건 조회
+    @GetMapping("/options/{optionId}")
+    public ResponseEntity<InventoryResponse> getInventoryByOptionId(@PathVariable Long optionId) {
+        return ResponseEntity.ok(inventoryService.getInventoryByOptionId(optionId));
     }
 
     //입고처리

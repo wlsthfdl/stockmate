@@ -1,6 +1,6 @@
 package com.jinsol.stockmate.domain.inventory.entity;
 
-import com.jinsol.stockmate.domain.product.entity.Product;
+import com.jinsol.stockmate.domain.product.entity.ProductOption;
 import com.jinsol.stockmate.global.common.BaseEntity;
 import com.jinsol.stockmate.global.exception.InsufficientStockException;
 import jakarta.persistence.*;
@@ -12,12 +12,10 @@ import lombok.NoArgsConstructor;
 /*
 Table inventories {
   id bigint [pk]
-  product_id bigint [ref: > products.id, unique]
+  option_id bigint [ref: - product_options.id, unique]   // 옵션 하나에 재고 하나
   quantity int
-  created_at timestamp
-  updated_at timestamp
 }
-* */
+*/
 @Entity
 @Table(name = "inventories")
 @Getter
@@ -28,34 +26,27 @@ public class Inventory extends BaseEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne
-    @JoinColumn(name="product_id", nullable = false, unique = true)
-    private Product product;
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "option_id", nullable = false, unique = true)
+    private ProductOption option;
 
     @Column(nullable = false)
     private int quantity;
 
     @Builder
-    public Inventory(Product product, int quantity){
-        this.product = product;
-        this.quantity =quantity;
+    public Inventory(ProductOption option, int quantity) {
+        this.option = option;
+        this.quantity = quantity;
     }
 
-    //행위 기반 수정 API를 위함(검증 포함. 캡슐화)
-    public void increase(int amount){
+    public void increase(int amount) {
         this.quantity += amount;
-        if(this.quantity > 0) {
-            this.product.markRestocked();   //품절 상품이면 판매 재개
-        }
     }
 
-    public void decrease (int amount){
-        if(this.quantity < amount){
+    public void decrease(int amount) {
+        if (this.quantity < amount) {
             throw new InsufficientStockException("재고가 부족합니다.");
         }
         this.quantity -= amount;
-        if (this.quantity == 0) {
-            this.product.markSoldOut();     // 재고 소진 시 품절 처리
-        }
     }
 }

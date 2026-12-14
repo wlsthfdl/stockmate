@@ -18,9 +18,9 @@ public class InventoryService {
 
     private final InventoryRepository inventoryRepository;
 
-    //재고 단건 조회
-    public InventoryResponse getInventoryByProductId(Long productId){
-        Inventory inventory = inventoryRepository.findByProductId(productId)
+    //재고 단건 조회 (옵션 기준)
+    public InventoryResponse getInventoryByOptionId(Long optionId){
+        Inventory inventory = inventoryRepository.findByOptionId(optionId)
                 .orElseThrow(() -> new EntityNotFoundException("존재하지 않는 재고입니다."));
         return new InventoryResponse(inventory);
     }
