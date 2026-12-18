@@ -94,7 +94,7 @@ public class OrderConcurrencyTest {
         for (int i = 0; i < threadCount; i++) {
             executorService.submit(() -> {
                 try {
-                    OrderItemRequest itemRequest = new OrderItemRequest(product.getId(), 1);
+                    OrderItemRequest itemRequest = new OrderItemRequest(option.getId(), 1);
                     OrderCreateRequest request = new OrderCreateRequest(List.of(itemRequest));
 
                     startLatch.await(); // 출발 신호까지 대기 , 동시에 출발
@@ -131,7 +131,7 @@ public class OrderConcurrencyTest {
     void 같은_주문을_동시에_여러번_취소해도_재고는_한번만_복구된다() throws InterruptedException {
         // 준비: 수량 2짜리 주문 생성 → 재고 5 → 3
         OrderCreateRequest createRequest = new OrderCreateRequest(
-                List.of(new OrderItemRequest(product.getId(), 2)));
+                List.of(new OrderItemRequest(option.getId(), 2)));
         OrderResponse order = orderService.createOrder(user.getEmail(), createRequest);
         Long orderId = order.getId();
 
@@ -203,7 +203,7 @@ public class OrderConcurrencyTest {
                     startLatch.await();
                     if (isOrder) {
                         orderService.createOrder(user.getEmail(), new OrderCreateRequest(
-                                List.of(new OrderItemRequest(product.getId(), 1))));
+                                List.of(new OrderItemRequest(option.getId(), 1))));
                     } else {
                         inventoryService.decreaseStock(inventoryId, new InventoryAdjustRequest(1));
                     }

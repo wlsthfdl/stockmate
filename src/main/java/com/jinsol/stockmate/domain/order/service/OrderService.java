@@ -10,13 +10,13 @@ import com.jinsol.stockmate.domain.order.entity.Order;
 import com.jinsol.stockmate.domain.order.entity.OrderItem;
 import com.jinsol.stockmate.domain.order.enums.OrderStatus;
 import com.jinsol.stockmate.domain.order.repository.OrderRepository;
-import com.jinsol.stockmate.domain.product.entity.Product;
 import com.jinsol.stockmate.domain.product.entity.ProductOption;
+import com.jinsol.stockmate.domain.product.enums.OptionStatus;
 import com.jinsol.stockmate.domain.product.repository.ProductOptionRepository;
-import com.jinsol.stockmate.domain.product.repository.ProductRepository;
 import com.jinsol.stockmate.domain.user.entity.User;
 import com.jinsol.stockmate.domain.user.repository.UserRepository;
 import com.jinsol.stockmate.global.exception.EntityNotFoundException;
+import com.jinsol.stockmate.global.exception.InvalidRequestException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -33,7 +33,6 @@ import java.util.List;
 public class OrderService {
 
     private final OrderRepository orderRepository;
-    private final ProductRepository productRepository;
     private final InventoryRepository inventoryRepository;
     private final UserRepository userRepository;
     private final ProductOptionRepository productOptionRepository;
@@ -41,6 +40,8 @@ public class OrderService {
     //주문 생성
     @Transactional
     public OrderResponse createOrder(String email, OrderCreateRequest request) {
+        validateNoDuplicateOptions(request.getItems());   // 같은 옵션 중복이면 400 (가장 먼저, fail fast)
+
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new EntityNotFoundException("존재하지 않는 사용자입니다."));
 
@@ -51,33 +52,31 @@ public class OrderService {
                 .currency("KRW")
                 .build();
 
-        int totalPrice = 0;
+        // 락 대상(옵션의 재고 행) 기준으로 옵션 id 오름차순 정렬 → 데드락 방지
         List<OrderItemRequest> sortedItems = request.getItems().stream()
-                .sorted(Comparator.comparing(OrderItemRequest::getProductId))
+                .sorted(Comparator.comparing(OrderItemRequest::getOptionId))
                 .toList();
 
+        int totalPrice = 0;
         for (OrderItemRequest itemRequest : sortedItems) {
-            Product product = productRepository.findById(itemRequest.getProductId())
-                    .orElseThrow(() -> new EntityNotFoundException("존재하지 않는 상품입니다."));
+            // ① 옵션 조회 + ② 주문 가능 검사 (없거나 삭제된 옵션, 손님에게 안 보이는 상품 → 404)
+            ProductOption option = productOptionRepository.findById(itemRequest.getOptionId())
+                    .orElseThrow(() -> new EntityNotFoundException("존재하지 않는 상품 옵션입니다."));
+            validateOrderable(option);
 
-            validateOrderable(product);
-
-            // [임시 다리] 주문이 아직 상품 id로 들어오므로 기본 옵션을 사용 (3단계에서 옵션 id로 전환)
-            ProductOption option = findDefaultOption(product.getId());
-
-            // 재고 차감 (재고 부족 검증은 Inventory.decrease()가 처리 → 품절이면 409)
+            // ③ 재고 락 조회 후 차감 (부족하면 Inventory.decrease()가 409)
             Inventory inventory = inventoryRepository.findByOptionIdForUpdate(option.getId())
                     .orElseThrow(() -> new EntityNotFoundException("존재하지 않는 재고입니다."));
             inventory.decrease(itemRequest.getQuantity());
 
+            // ④ 주문 상품 생성 (상품명·옵션명·가격 스냅샷은 OrderItem 생성자가 옵션에서 복사)
             OrderItem orderItem = OrderItem.builder()
-                    .product(product)
+                    .option(option)
                     .quantity(itemRequest.getQuantity())
-                    .price(option.getPrice())   // 가격은 옵션 가격 기준으로 스냅샷
                     .build();
 
             order.addOrderItem(orderItem);
-            totalPrice += option.getPrice() * itemRequest.getQuantity();
+            totalPrice += orderItem.getTotalPrice();
         }
         order.changeTotalPrice(totalPrice);
 
@@ -105,23 +104,21 @@ public class OrderService {
 
         order.cancel();   // 취소 가능 상태 검증 + 상태 변경 (불가하면 409)
 
-        // 상품 id 오름차순으로 락을 잡아 데드락 방지
+        // 주문 생성과 같은 기준(옵션 id 오름차순)으로 락을 잡아 데드락 방지
         List<OrderItem> items = order.getOrderItems().stream()
-                .sorted(Comparator.comparing(item -> item.getProduct().getId()))
+                .sorted(Comparator.comparing(item -> item.getOption().getId()))
                 .toList();
 
+        // 주문 상품이 기억하는 그 옵션의 재고로 정확히 복구
         for (OrderItem item : items) {
-            // [임시 다리] 주문 상품이 아직 상품을 가리키므로 기본 옵션의 재고로 복구
-            ProductOption option = findDefaultOption(item.getProduct().getId());
-            Inventory inventory = inventoryRepository.findByOptionIdForUpdate(option.getId())
+            Inventory inventory = inventoryRepository.findByOptionIdForUpdate(item.getOption().getId())
                     .orElseThrow(() -> new EntityNotFoundException("존재하지 않는 재고입니다."));
             inventory.increase(item.getQuantity());
         }
 
-
         return new OrderResponse(order);
     }
-    
+
     //주문 목록 조회
     public PagedModel<OrderResponse> getOrders(Pageable pageable) {
         Page<OrderResponse> page = orderRepository.findAll(pageable)
@@ -153,17 +150,23 @@ public class OrderService {
         }
     }
 
-    // 손님에게 보이지 않는 상품(비공개·삭제)은 404. 품절은 옵션 재고 차감에서 409로 막힘
-    private void validateOrderable(Product product) {
-        if (!product.getStatus().isVisibleToCustomer()) {
-            throw new EntityNotFoundException("존재하지 않는 상품입니다.");
-        }
+    // 한 주문에 같은 옵션이 두 번 들어오면 400 (수량은 한 줄에 합쳐서 보내야 함)
+    private void validateNoDuplicateOptions(List<OrderItemRequest> items) {
+        long distinctCount = items.stream()
+                .map(OrderItemRequest::getOptionId)
+                .distinct()
+                .count();       //items에서 중복제거한 개수
+        if (distinctCount != items.size()) {        //items 개수랑 distinctCount가 다르면 중복
+            throw new InvalidRequestException("같은 옵션을 한 주문에 중복해서 담을 수 없습니다.");        }
     }
 
-    // [임시 다리] 상품의 기본(첫 번째) 옵션
-    private ProductOption findDefaultOption(Long productId) {
-        return productOptionRepository
-                .findFirstByProductIdOrderBySortOrderAsc(productId)
-                .orElseThrow(() -> new EntityNotFoundException("존재하지 않는 상품 옵션입니다."));
+    // 삭제된 옵션, 손님에게 보이지 않는 상품(비공개·삭제)은 404. 품절은 재고 차감에서 409로 막힘
+    private void validateOrderable(ProductOption option) {
+        if (option.getStatus() != OptionStatus.ACTIVE) {
+            throw new EntityNotFoundException("존재하지 않는 상품 옵션입니다.");
+        }
+        if (!option.getProduct().getStatus().isVisibleToCustomer()) {
+            throw new EntityNotFoundException("존재하지 않는 상품입니다.");
+        }
     }
 }

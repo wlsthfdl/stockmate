@@ -54,6 +54,13 @@ public class GlobalExceptionHandler {
                 .body(new ErrorResponse("정렬 기준이 올바르지 않습니다: " + e.getPropertyName()));
     }
 
+    // 비즈니스 규칙에 맞지 않는 요청 (예: 한 주문에 같은 옵션 중복) -> 400
+    @ExceptionHandler(InvalidRequestException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidRequest(InvalidRequestException e) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(new ErrorResponse(e.getMessage()));
+    }
+
     // 지원하지 않는 HTTP 메서드 (예: DELETE /orders/1) -> 405
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {

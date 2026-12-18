@@ -11,8 +11,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class OrderItemRequest {
 
-    @NotNull(message = "상품 ID는 필수입니다.")
-    private Long productId;
+    @NotNull(message = "옵션 ID는 필수입니다.")
+    private Long optionId;
 
     @NotNull(message = "수량은 필수입니다.")
     @Positive(message = "수량은 0보다 커야 합니다.")
