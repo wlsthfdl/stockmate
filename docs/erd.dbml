@@ -1,0 +1,109 @@
+// Stockmate ERD (Flyway V5 기준)
+// https://dbdiagram.io 에 붙여 넣으면 그림으로 볼 수 있음
+
+Enum user_role {
+  ADMIN
+  USER
+}
+
+Enum product_status {
+  ON_SALE
+  HIDDEN
+  DELETED
+  SOLD_OUT [note: 'DB에 저장하지 않음. 응답 시 활성 옵션 재고 합계로 계산']
+}
+
+Enum option_status {
+  ACTIVE
+  DELETED
+}
+
+Enum order_status {
+  PAID
+  PREPARING
+  SHIPPED
+  DELIVERED
+  CANCELED
+}
+
+Table users {
+  id bigint [pk, increment]
+  email varchar(50) [not null, unique]
+  name varchar(30) [not null]
+  password varchar(255) [not null, note: 'BCrypt 해시']
+  role user_role [not null]
+  created_at datetime
+  updated_at datetime
+}
+
+Table categories {
+  id bigint [pk, increment]
+  name varchar(50) [not null, unique]
+  created_at datetime
+  updated_at datetime
+}
+
+Table products {
+  id bigint [pk, increment]
+  category_id bigint [not null, ref: > categories.id]
+  name varchar(100) [not null]
+  description varchar(500)
+  currency varchar(3) [not null, note: '옵션 가격들의 통화']
+  status product_status [not null, note: '관리자의 판매 의사만 저장']
+  created_at datetime
+  updated_at datetime
+
+  Note: '''
+  옵션 수와 상관없이 하나뿐인 공통 정보.
+  가격은 옵션에만 있음 (목록 응답의 최저가·최고가는 집계로 계산).
+  옵션 추가·수정·삭제 시 이 행에 비관적 락을 먼저 걸어 직렬화.
+  '''
+}
+
+Table product_options {
+  id bigint [pk, increment]
+  product_id bigint [not null, ref: > products.id]
+  name varchar(100) [not null, note: '예: S, M, L / 단품은 "기본"']
+  sku varchar(30) [not null, unique, note: 'SM-XXXXXXXX 자동 생성']
+  price int [not null]
+  status option_status [not null, note: '소프트 삭제 (과거 주문이 참조)']
+  sort_order int [not null, note: '화면 표시 순서']
+  created_at datetime
+  updated_at datetime
+
+  Note: '실제로 팔고 재고를 세는 단위 (SKU). 상품마다 활성 옵션 최소 1개'
+}
+
+Table inventories {
+  id bigint [pk, increment]
+  option_id bigint [not null, unique, ref: - product_options.id]
+  quantity int [not null]
+  created_at datetime
+  updated_at datetime
+
+  Note: '옵션 1 : 재고 1. 주문·취소·입출고 시 비관적 락(SELECT FOR UPDATE)'
+}
+
+Table orders {
+  id bigint [pk, increment]
+  user_id bigint [not null, ref: > users.id]
+  status order_status [not null]
+  total_price int [not null]
+  currency varchar(3) [not null]
+  created_at datetime
+  updated_at datetime
+
+  Note: '취소·상태 변경 시 주문 행 비관적 락'
+}
+
+Table order_items {
+  id bigint [pk, increment]
+  order_id bigint [not null, ref: > orders.id]
+  option_id bigint [not null, ref: > product_options.id]
+  product_name varchar(100) [not null, note: '주문 당시 상품명 스냅샷']
+  option_name varchar(100) [not null, note: '주문 당시 옵션명 스냅샷']
+  price int [not null, note: '주문 당시 옵션 가격 스냅샷']
+  quantity int [not null]
+  created_at datetime
+  updated_at datetime
+}
