@@ -63,6 +63,25 @@ public class ProductOption extends BaseEntity {
         this.status = OptionStatus.ACTIVE;
     }
 
+    // 옵션 수정 (null이면 그 값은 바꾸지 않음 = 부분 수정)
+    public void update(String name, Integer price) {
+        if (name != null) {
+            this.name = name;
+        }
+        if (price != null) {
+            this.price = price;
+        }
+    }
+
+    // 소프트 삭제 (과거 주문 상품이 이 옵션을 가리키므로 행은 남김)
+    public void delete() {
+        this.status = OptionStatus.DELETED;
+    }
+
+    public boolean isActive() {
+        return this.status == OptionStatus.ACTIVE;
+    }
+
     // SKU 자동 생성: "SM-" + 무작위 8자리 (예: SM-3F9A1C02)
     private static String generateSku() {
         return "SM-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();

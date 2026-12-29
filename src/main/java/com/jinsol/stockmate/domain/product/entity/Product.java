@@ -9,6 +9,17 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+/*
+Table products {
+  id bigint [pk]
+  category_id bigint [ref: > categories.id]
+  name varchar(100)
+  description varchar(500)
+  currency varchar(3)    // 옵션 가격들의 통화
+  status enum            // 관리자의 판매 의사만 저장 (품절은 옵션 재고로 계산)
+}
+가격은 옵션(product_options.price)에만 있음
+*/
 @Entity
 @Table(name = "products")
 @Getter
@@ -25,9 +36,6 @@ public class Product extends BaseEntity {
     @Column(length = 500)
     private String description;
 
-    @Column(nullable = false)
-    private int price;
-
     @Column(nullable = false, length = 3)
     private String currency;
 
@@ -40,10 +48,9 @@ public class Product extends BaseEntity {
     private Category category;
 
     @Builder
-    public Product(String name, String description, int price, String currency, ProductStatus status, Category category) {
+    public Product(String name, String description, String currency, ProductStatus status, Category category) {
         this.name = name;
         this.description = description;
-        this.price = price;
         this.currency = currency;
         this.status = status;
         this.category = category;
@@ -57,17 +64,8 @@ public class Product extends BaseEntity {
         this.description = description;
     }
 
-    public void changePrice(int price) {
-        this.price = price;
-    }
-
-    public void changePriceWithCurrency(int price, String currency) {
-        this.price = price;
+    public void changeCurrency(String currency) {
         this.currency = currency;
-    }
-
-    public void changeStatus(ProductStatus status) {
-        this.status = status;
     }
 
     public void changeCategory(Category category) {
@@ -83,20 +81,6 @@ public class Product extends BaseEntity {
         return this.status == ProductStatus.DELETED;
     }
 
-    // 재고 소진 → 판매중이었다면 품절로
-    public void markSoldOut() {
-        if (this.status == ProductStatus.ON_SALE) {
-            this.status = ProductStatus.SOLD_OUT;
-        }
-    }
-
-    // 재입고 → 품절이었다면 판매중으로 (비공개·삭제 상품은 그대로)
-    public void markRestocked() {
-        if (this.status == ProductStatus.SOLD_OUT) {
-            this.status = ProductStatus.ON_SALE;
-        }
-    }
-
     // 비공개 처리 (이미 비공개여도 그대로 성공 - 멱등)
     public void hide() {
         this.status = ProductStatus.HIDDEN;
@@ -108,5 +92,4 @@ public class Product extends BaseEntity {
             this.status = ProductStatus.ON_SALE;
         }
     }
-
 }

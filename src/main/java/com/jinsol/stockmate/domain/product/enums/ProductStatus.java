@@ -18,4 +18,11 @@ public enum ProductStatus {
         return customerVisible().contains(this);
     }
 
+    // 응답에 보여 줄 상태: 저장된 상태가 판매중인데 재고가 없으면 품절 (품절은 저장하지 않고 계산)
+    public ProductStatus displayFor(boolean inStock) {
+        if (this == ON_SALE && !inStock) {
+            return SOLD_OUT;
+        }
+        return this;
+    }
 }

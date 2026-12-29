@@ -2,9 +2,12 @@ package com.jinsol.stockmate.domain.product.repository;
 
 import com.jinsol.stockmate.domain.product.entity.Product;
 import com.jinsol.stockmate.domain.product.enums.ProductStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface ProductRepository extends JpaRepository<Product, Long> {
 
@@ -16,4 +19,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     // 지정한 상태들만 조회 (USER용 목록)
     List<Product> findByStatusIn(List<ProductStatus> statuses);
+
+    // 상품 행 락 (같은 상품의 옵션 추가·수정·삭제를 한 줄로 세우기 위해)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Product> findWithLockById(Long productId);
 }

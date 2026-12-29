@@ -54,7 +54,6 @@ public class OrderConcurrencyTest {
         product = productRepository.save(Product.builder()
                 .name("한정판 포토카드")
                 .description("동시성 테스트용")
-                .price(10000)
                 .currency("KRW")
                 .status(ProductStatus.ON_SALE)
                 .category(category)
